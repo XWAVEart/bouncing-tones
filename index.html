@@ -1,0 +1,1670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tone Circle</title>
+<style>
+  :root {
+    --bg: #0b0b10;
+    --ink: #e8e6f0;
+    --dim: #8a87a0;
+    --line: #33313f;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow: hidden;
+  }
+  header {
+    width: 100%;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 10px 20px 4px;
+    font-size: 12px;
+    letter-spacing: 0.06em;
+  }
+  header .meta { color: var(--dim); }
+  #stage {
+    flex: 1;
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 0;
+  }
+  #wrap { position: relative; }
+  #wrap canvas { position: absolute; inset: 0; }
+  #fx, #hfx { pointer-events: none; }
+  footer {
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 12px;
+    align-items: stretch;
+    justify-content: center;
+    padding: 12px 14px 14px;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    color: var(--dim);
+  }
+  .grp {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    align-items: center;
+    padding: 10px 12px 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .grp > .gt {
+    position: absolute;
+    top: -7px;
+    left: 10px;
+    background: var(--bg);
+    padding: 0 6px;
+    font-size: 9px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--dim);
+  }
+  .ctl { display: flex; align-items: center; gap: 6px; }
+  .ctl label { cursor: help; border-bottom: 1px dotted #454355; }
+  .ctl .val { color: var(--ink); min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 9px);
+    left: 0;
+    width: 220px;
+    background: #1a1826;
+    color: var(--ink);
+    border: 1px solid #454355;
+    border-radius: 8px;
+    padding: 8px 10px;
+    font-size: 11px;
+    line-height: 1.45;
+    letter-spacing: 0;
+    text-transform: none;
+    white-space: normal;
+    z-index: 10;
+    pointer-events: none;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.5);
+  }
+  input[type="range"] { width: 92px; accent-color: #7f7aa8; }
+  select {
+    background: var(--bg);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font: inherit;
+    padding: 4px 7px;
+  }
+  button {
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    font: inherit;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    padding: 6px 18px;
+    cursor: pointer;
+    transition: border-color 0.15s;
+  }
+  button:hover { border-color: var(--ink); }
+  button:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid #7f7aa8; outline-offset: 2px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <span>TONE CIRCLE <span style="color:#666; font-size:10px;">(patched)</span></span>
+  <span class="meta"><span id="count">n = 32</span> · <span id="clock">t = 0.0s</span></span>
+</header>
+<div id="stage"><div id="wrap"><canvas id="c"></canvas><canvas id="hfx"></canvas><canvas id="fx"></canvas></div></div>
+<footer>
+  <div class="grp"><span class="gt">run</span>
+    <button id="playBtn" data-tip="Run or pause the simulation. Also begins an armed recording, and stops &amp; saves one.">start</button>
+    <button id="resetBtn" data-tip="Return all balls to their starting positions and clear the field. Saves any in-progress recording.">reset</button>
+    <button id="recBtn" data-tip="Arm the recorder. Capture begins when you press start and saves a 1080×1920 video on pause, on reset, 5s after WIN, or when clicked again mid-recording.">rec: off</button>
+    <button id="randomBtn" data-tip="Safe random: good musical ranges, never spins out of control. Excludes hole/gap mode.">random</button>
+    <button id="wildRandomBtn" data-tip="Wild random: full chaos ranges. Use at your own risk.">random (wild)</button>
+    <button id="defaultsBtn" data-tip="Restore every control to its factory default and reset the run.">defaults</button>
+  </div>
+  <div class="grp"><span class="gt">setup</span>
+    <span class="ctl" data-tip="Number of balls — and therefore notes. Higher counts wrap back into lower octaves and add meter rows.">
+      <label for="nballs">balls</label>
+      <select id="nballs">
+        <option value="32" selected>32</option>
+        <option value="64">64</option>
+        <option value="96">96</option>
+        <option value="128">128</option>
+      </select>
+    </span>
+    <span class="ctl" data-tip="Radius of each ball. Also the collision size — bigger balls effectively shrink the arena.">
+      <label for="size">size</label>
+      <input type="range" id="size" min="3" max="20" step="0.5" value="7">
+      <span class="val" id="sizeVal">7</span>
+    </span>
+    <span class="ctl" data-tip="Vertical start position of the row: 0% is the bottom of the circle, 100% the top. Changing this resets the run.">
+      <label for="drop">drop</label>
+      <input type="range" id="drop" min="5" max="95" step="1" value="50">
+      <span class="val" id="dropVal">50%</span>
+    </span>
+    <span class="ctl" data-tip="Horizontal start position: slides the row's center left or right across the circle at the chosen height. Changing this resets the run.">
+      <label for="xpos">x pos</label>
+      <input type="range" id="xpos" min="-100" max="100" step="1" value="0">
+      <span class="val" id="xposVal">0%</span>
+    </span>
+    <span class="ctl" data-tip="Width of the starting row, as a % of the widest line that fits at that position and angle. 0 stacks every ball on a single point.">
+      <label for="spread">spread</label>
+      <input type="range" id="spread" min="0" max="100" step="1" value="80">
+      <span class="val" id="spreadVal">80%</span>
+    </span>
+    <span class="ctl" data-tip="Rotation of the starting row around its center, 0–360°. 90° is a vertical column; 180° reverses the rainbow.">
+      <label for="angle">angle</label>
+      <input type="range" id="angle" min="0" max="360" step="1" value="0">
+      <span class="val" id="angleVal">0°</span>
+    </span>
+    <span class="ctl" data-tip="Per-ball release delay in milliseconds. With spread 0, every ball traces the identical path — a coherent snake that never breaks up (until you add tilt).">
+      <label for="stagger">stagger</label>
+      <input type="range" id="stagger" min="0" max="200" step="1" value="0">
+      <span class="val" id="staggerVal">0ms</span>
+    </span>
+  </div>
+  <div class="grp"><span class="gt">physics</span>
+    <span class="ctl" data-tip="Downward acceleration on every ball.">
+      <label for="gravity">gravity</label>
+      <input type="range" id="gravity" min="200" max="2500" step="25" value="1000">
+      <span class="val" id="gravityVal">1000</span>
+    </span>
+    <span class="ctl" data-tip="Wall energy. 1.0 returns each ball at the same speed; above 1 the wall adds energy every hit (self-exciting); below 1 it absorbs and the system decays.">
+      <label for="bounce">bounce</label>
+      <input type="range" id="bounce" min="0.85" max="1.10" step="0.005" value="1.02">
+      <span class="val" id="bounceVal">1.020</span>
+    </span>
+    <span class="ctl" data-tip="Bounciness difference across the row: positive makes the high-note (violet) balls bouncier, negative favors the low (red) end, 0 is uniform.">
+      <label for="tilt">tilt</label>
+      <input type="range" id="tilt" min="-0.10" max="0.10" step="0.002" value="0.04">
+      <span class="val" id="tiltVal">+0.040</span>
+    </span>
+  </div>
+  <div class="grp"><span class="gt">arena</span>
+    <span class="ctl" data-tip="Shape of the bounce field. All shapes share the same corner radius, so rotating corners never leave the playfield. The exit always starts at the top regardless of shape.">
+      <label for="shape">shape</label>
+      <select id="shape">
+        <option value="circle" selected>circle</option>
+        <option value="triangle">triangle</option>
+        <option value="square">square</option>
+        <option value="pentagon">pentagon</option>
+        <option value="hexagon">hexagon</option>
+        <option value="heptagon">heptagon</option>
+        <option value="octagon">octagon</option>
+      </select>
+    </span>
+    <span class="ctl" data-tip="Initial orientation of the shape, 0–360°. The exit still starts at 12 o'clock no matter how the shape is turned. Changing this resets the run.">
+      <label for="facing">facing</label>
+      <input type="range" id="facing" min="0" max="360" step="1" value="0">
+      <span class="val" id="facingVal">0°</span>
+    </span>
+    <span class="ctl" data-tip="Base rotation speed of the SHAPE only (rad/s) — the gap/hole moves independently via orbit in the exit group. Negative spins counterclockwise. Spin the shape one way and the exit the other for counter-rotation.">
+      <label for="spin">spin</label>
+      <input type="range" id="spin" min="-2" max="2" step="0.01" value="0">
+      <span class="val" id="spinVal">0.00</span>
+    </span>
+    <span class="ctl" data-tip="Extra SHAPE rotation gained for every ball removed. Negative accelerates counterclockwise.">
+      <label for="accel">spin+</label>
+      <input type="range" id="accel" min="-0.25" max="0.25" step="0.005" value="0">
+      <span class="val" id="accelVal">+0.000</span>
+    </span>
+    <span class="ctl" data-tip="When the base speeds engage (both the shape's spin and the exit's orbit): from the very start of the run, or only after the first ball is removed. The per-ball accelerations always wait for removals by nature.">
+      <label for="spinmode">from</label>
+      <select id="spinmode">
+        <option value="first" selected>first exit</option>
+        <option value="start">start</option>
+      </select>
+    </span>
+  </div>
+  <div class="grp"><span class="gt">exit</span>
+    <span class="ctl" data-tip="How balls leave the arena. Black hole: an orbiting attractor that captures and destroys. Gap: an opening in the ring — no gravity, balls that find it simply fly out of the arena and off the canvas.">
+      <label for="exitmode">mode</label>
+      <select id="exitmode">
+        <option value="hole">black hole</option>
+        <option value="gap" selected>gap</option>
+      </select>
+    </span>
+    <span class="ctl" data-tip="Black hole: capture radius. Gap: half-width of the opening along the ring. Either way, 0 disables the exit entirely.">
+      <label for="hole">hole</label>
+      <input type="range" id="hole" min="0" max="80" step="1" value="40">
+      <span class="val" id="holeVal">40</span>
+    </span>
+    <span class="ctl" data-tip="Gravitational strength of the hole (black hole mode only — the gap has no pull). 0 = no pull; balls must fly into it on their own. Switches on only once every ball has bounced at least once, so it never disturbs the starting row.">
+      <label for="pull">pull</label>
+      <input type="range" id="pull" min="0" max="6000" step="100" value="2600">
+      <span class="val" id="pullVal">2600</span>
+    </span>
+    <span class="ctl" data-tip="Extra size the exit gains for each ball removed — the hole's radius (and gravity reach), or the gap's width.">
+      <label for="grow">grow</label>
+      <input type="range" id="grow" min="0" max="4" step="0.05" value="0">
+      <span class="val" id="growVal">0.00</span>
+    </span>
+    <span class="ctl" data-tip="Base movement speed of the gap/hole around the perimeter (rad/s), independent of the shape's spin. Negative moves counterclockwise.">
+      <label for="orbit">orbit</label>
+      <input type="range" id="orbit" min="-2" max="2" step="0.01" value="0">
+      <span class="val" id="orbitVal">0.00</span>
+    </span>
+    <span class="ctl" data-tip="Extra gap/hole movement speed gained for every ball removed — the exit's own feedback loop. Negative accelerates counterclockwise.">
+      <label for="orbitp">orbit+</label>
+      <input type="range" id="orbitp" min="-0.25" max="0.25" step="0.005" value="0.06">
+      <span class="val" id="orbitpVal">+0.060</span>
+    </span>
+  </div>
+  <div class="grp"><span class="gt">sound</span>
+    <span class="ctl" data-tip="Oscillator shape for the bounce notes. Sine is purest, triangle soft, saw buzzy, square chiptune.">
+      <label for="wave">wave</label>
+      <select id="wave">
+        <option value="sine">sine</option>
+        <option value="triangle" selected>triangle</option>
+        <option value="sawtooth">saw</option>
+        <option value="square">square</option>
+      </select>
+    </span>
+    <span class="ctl" data-tip="How long each note rings, in seconds. Short = dry plinks, long = washy bell tails.">
+      <label for="decay">decay</label>
+      <input type="range" id="decay" min="0.1" max="2.0" step="0.05" value="0.55">
+      <span class="val" id="decayVal">0.55</span>
+    </span>
+    <span class="ctl" data-tip="Musical scale the balls are tuned to, climbing from low (red) to high (violet). Switching retunes mid-run without disturbing the motion.">
+      <label for="scale">scale</label>
+      <select id="scale">
+        <option value="wholetone" selected>whole tone</option>
+        <option value="chromatic">12 tone</option>
+        <option value="major">major</option>
+        <option value="minor">minor</option>
+        <option value="harmminor">harmonic minor</option>
+        <option value="pentatonic">pentatonic</option>
+        <option value="minpent">minor pentatonic</option>
+        <option value="blues">blues</option>
+        <option value="arabian">arabian</option>
+        <option value="gypsy">gypsy</option>
+        <option value="hirajoshi">japanese hirajoshi</option>
+        <option value="insen">japanese insen</option>
+        <option value="egyptian">egyptian</option>
+        <option value="lydian">lydian</option>
+      </select>
+    </span>
+  </div>
+  <div class="grp"><span class="gt">visuals</span>
+    <span class="ctl" data-tip="Color palette for the balls, running low note to high note across the row. Switches instantly, mid-run.">
+      <label for="palette">palette</label>
+      <select id="palette">
+        <option value="rainbow" selected>rainbow</option>
+        <option value="vaporwave">vaporwave</option>
+        <option value="synthwave">synthwave</option>
+        <option value="sunset">sunset</option>
+        <option value="fire">fire</option>
+        <option value="warm">warm</option>
+        <option value="cold">cold</option>
+        <option value="ocean">ocean</option>
+        <option value="earth">earth</option>
+        <option value="forest">forest</option>
+        <option value="neon">neon</option>
+        <option value="pastel">pastel</option>
+        <option value="usa">usa patriot</option>
+        <option value="ice">ice</option>
+      </select>
+    </span>
+    <span class="ctl" data-tip="Halo intensity around each ball: 0 is crisp solid discs with no glow, 100 is a big soft aura. The solid core always stays sharp.">
+      <label for="glow">glow</label>
+      <input type="range" id="glow" min="0" max="100" step="1" value="45">
+      <span class="val" id="glowVal">45</span>
+    </span>
+    <span class="ctl" data-tip="Trail length behind each ball, drawn as a smooth tapered ribbon in the ball's true color: 0 is off, 1000 is roughly 13 seconds of path.">
+      <label for="trail">trail</label>
+      <input type="range" id="trail" min="0" max="1000" step="5" value="350">
+      <span class="val" id="trailVal">350</span>
+    </span>
+  </div>
+</footer>
+
+<script>
+"use strict";
+
+/* ============================================================
+   CONFIG — 9:16 portrait playfield
+   ============================================================ */
+let   N        = 32;
+const DT       = 1 / 240;
+const WORLD_W  = 900;
+const WORLD_H  = 1600;
+const RING_R   = 400;
+const CX       = WORLD_W / 2;
+const CY       = 860;
+const METER_Y  = 255;
+const RING_W   = 10;
+const HOLE_TRAIL = 250;
+const MAX_SPEED = 2600;
+const BASE_FREQ = 65.406;
+const SEMIS_FOLD = 72;
+const MIN_HIT_SPEED = 40;
+const REF_HIT_SPEED = 1100;
+const WIN_FADE = 0.5;
+const MAX_VOICES = 160;
+const RETRIGGER_S = 0.05;
+
+const HOLE_SWIRL = 0.6;
+const HOLE_REACH = 5;
+const HOLE_START_ANGLE = -Math.PI / 2;
+
+let swallowed = 0;
+let swallowedByIdx = new Array(N).fill(false);
+let won = false;
+
+/* ---- arena shape ------------------------------------------------ */
+const SHAPE_SIDES = { circle: 0, triangle: 3, square: 4, pentagon: 5,
+                      hexagon: 6, heptagon: 7, octagon: 8 };
+let shapeName   = "circle";
+let shapeFacing = 0;
+let spinBase    = 0;
+let spinAccel   = 0;
+let spinMode    = "first";
+let shapeRot    = 0;
+let orbitBase   = 0;
+let orbitAccel  = 0.06;
+let exitRot     = 0;
+
+function sides()     { return SHAPE_SIDES[shapeName]; }
+function phi()       { return shapeRot + shapeFacing * Math.PI / 180; }
+function exitAngle() { return HOLE_START_ANGLE + exitRot; }
+function apothem()   { return RING_R * Math.cos(Math.PI / sides()); }
+
+function rayMax(px, py, ux, uy, inset) {
+  const nS = sides();
+  if (nS === 0) {
+    const r = RING_R - inset;
+    const du = px * ux + py * uy;
+    const disc = Math.max(0, du * du - (px * px + py * py - r * r));
+    return -du + Math.sqrt(disc);
+  }
+  const A = apothem() - inset;
+  const p0 = phi();
+  let t = Infinity;
+  for (let k = 0; k < nS; k++) {
+    const a = p0 + (k + 0.5) * (Math.PI * 2 / nS);
+    const nx = Math.cos(a), ny = Math.sin(a);
+    const dv = nx * ux + ny * uy;
+    if (dv > 1e-9) t = Math.min(t, Math.max(0, (A - (nx * px + ny * py)) / dv));
+  }
+  return t;
+}
+
+function perimeterPoint(theta) {
+  const ux = Math.cos(theta), uy = Math.sin(theta);
+  const nS = sides();
+  let t = RING_R;
+  if (nS > 0) {
+    const A = apothem();
+    const p0 = phi();
+    t = Infinity;
+    for (let k = 0; k < nS; k++) {
+      const a = p0 + (k + 0.5) * (Math.PI * 2 / nS);
+      const dv = Math.cos(a) * ux + Math.sin(a) * uy;
+      if (dv > 1e-9) t = Math.min(t, A / dv);
+    }
+  }
+  return [CX + ux * t, CY + uy * t];
+}
+
+function holeX() { return perimeterPoint(exitAngle())[0]; }
+function holeY() { return perimeterPoint(exitAngle())[1]; }
+
+/* live params */
+let gravity    = 1000;
+let bounce     = 1.02;
+let tilt       = 0.04;
+let ballR      = 7;
+let trailAmt   = 350;
+let glowAmt    = 45;
+let dropFrac   = 0.50;
+let xposFrac   = 0;
+let spreadFrac = 0.80;
+let staggerMs  = 0;
+let rowAngle   = 0;
+let holeR      = 40;
+let holePull   = 2600;
+let exitMode   = "gap";
+let growGain   = 0;
+let waveform   = "triangle";
+let decayLen   = 0.55;
+let allBounced = false;
+
+function effHoleR() {
+  return holeR > 0 ? Math.min(RING_R, holeR + swallowed * growGain) : 0;
+}
+
+/* ============================================================
+   SCALES
+   ============================================================ */
+const SCALES = {
+  chromatic:  [0,1,2,3,4,5,6,7,8,9,10,11],
+  major:      [0,2,4,5,7,9,11],
+  minor:      [0,2,3,5,7,8,10],
+  harmminor:  [0,2,3,5,7,8,11],
+  pentatonic: [0,2,4,7,9],
+  minpent:    [0,3,5,7,10],
+  wholetone:  [0,2,4,6,8,10],
+  blues:      [0,3,5,6,7,10],
+  arabian:    [0,1,4,5,7,8,11],
+  gypsy:      [0,2,3,6,7,8,11],
+  hirajoshi:  [0,2,3,7,8],
+  insen:      [0,1,5,7,10],
+  egyptian:   [0,2,5,7,10],
+  lydian:     [0,2,4,6,7,9,11]
+};
+let scaleName = "wholetone";
+
+function semisFor(i, name) {
+  const s = SCALES[name];
+  const raw = Math.floor(i / s.length) * 12 + s[i % s.length];
+  return raw % SEMIS_FOLD;
+}
+function noteFreq(semis) {
+  return BASE_FREQ * Math.pow(2, semis / 12);
+}
+
+function hash(k) {
+  const x = Math.sin(k * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+/* ============================================================
+   COLOR PALETTES
+   ============================================================ */
+const PALETTES = {
+  rainbow:   [[0,90,58],[55,95,55],[120,80,50],[200,90,58],[275,90,60]],
+  vaporwave: [[320,100,68],[280,85,70],[240,80,72],[185,95,62]],
+  synthwave: [[265,95,58],[300,100,58],[330,100,60],[15,100,58],[45,100,58]],
+  sunset:    [[275,70,45],[330,85,58],[15,95,60],[45,100,62]],
+  fire:      [[0,95,42],[20,100,52],[40,100,58],[55,100,72]],
+  warm:      [[350,90,55],[20,95,58],[45,100,60]],
+  cold:      [[260,60,68],[220,85,60],[195,90,62],[180,70,75]],
+  ocean:     [[225,85,42],[205,90,52],[185,90,55],[165,75,65]],
+  earth:     [[20,55,40],[35,60,50],[50,50,55],[90,40,45],[140,35,40]],
+  forest:    [[150,55,30],[130,50,40],[95,55,45],[70,65,55]],
+  neon:      [[320,100,60],[265,100,62],[190,100,55],[120,100,55],[60,100,55]],
+  pastel:    [[350,70,78],[45,75,78],[145,55,75],[210,70,78],[290,60,78]],
+  usa:       [[220,90,50],[220,30,88],[0,0,97],[0,60,88],[0,90,52]],
+  ice:       [[215,35,92],[210,55,75],[215,70,58],[220,75,42]]
+};
+let paletteName = "rainbow";
+
+function ballColor(t) {
+  const stops = PALETTES[paletteName];
+  const x = Math.min(0.9999, Math.max(0, t)) * (stops.length - 1);
+  const i = Math.floor(x), f = x - i;
+  const a = stops[i], b = stops[i + 1];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
+}
+
+/* ============================================================
+   GLOW SPRITES
+   ============================================================ */
+const SPRITE_PX = 96;
+let sprites = [];
+let coreColors = [];
+let flashColors = [];
+
+function buildSprites() {
+  sprites = [];
+  coreColors = [];
+  flashColors = [];
+  for (let i = 0; i < N; i++) {
+    const [h, s, l] = ballColor(N === 1 ? 0.5 : i / (N - 1));
+    coreColors.push(`hsl(${h} ${s}% ${l}%)`);
+    flashColors.push(`hsl(${h} ${Math.min(100, s + 5)}% ${Math.min(96, l + 30)}%)`);
+    const cv = document.createElement("canvas");
+    cv.width = cv.height = SPRITE_PX;
+    const c = cv.getContext("2d");
+    const half = SPRITE_PX / 2;
+    const g = c.createRadialGradient(half, half, 0, half, half, half);
+    g.addColorStop(0.00, `hsla(${h} ${s}% ${Math.min(94, l + 24)}% / 1)`);
+    g.addColorStop(0.18, `hsla(${h} ${s}% ${Math.min(88, l + 6)}% / 0.95)`);
+    g.addColorStop(0.45, `hsla(${h} ${s * 0.95}% ${l}% / 0.35)`);
+    g.addColorStop(1.00, `hsla(${h} ${s * 0.9}% ${l}% / 0)`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
+    sprites.push(cv);
+  }
+}
+
+function blit(ctx, idx, x, y, r, alpha) {
+  ctx.globalAlpha = alpha;
+  const d = r * 2;
+  ctx.drawImage(sprites[idx], x - r, y - r, d, d);
+}
+
+/* ============================================================
+   BALLS
+   ============================================================ */
+function makeBalls() {
+  const usable = RING_R - 30;
+  const oy = -(dropFrac - 0.5) * 2 * usable;
+  const xMax = Math.sqrt(Math.max(0, usable * usable - oy * oy));
+  let ox = xposFrac * xMax, oyc = oy;
+
+  const ad = Math.hypot(ox, oyc);
+  if (ad > 1e-6) {
+    const lim = rayMax(0, 0, ox / ad, oyc / ad, ballR + 8);
+    if (ad > lim) { const k = lim / ad; ox *= k; oyc *= k; }
+  }
+  const px0 = CX + ox, py0 = CY + oyc;
+
+  const rad = rowAngle * Math.PI / 180;
+  const ux = Math.cos(rad), uy = Math.sin(rad);
+
+  const halfMax = Math.min(rayMax(ox, oyc, ux, uy, ballR + 4),
+                           rayMax(ox, oyc, -ux, -uy, ballR + 4));
+  const half = spreadFrac * Math.max(0, halfMax);
+
+  const balls = [];
+  for (let i = 0; i < N; i++) {
+    const t = N === 1 ? 0.5 : i / (N - 1);
+    const s = (t * 2 - 1) * half;
+    balls.push({
+      idx: i,
+      x: px0 + s * ux,
+      y: py0 + s * uy,
+      vx: 0, vy: 0,
+      t,
+      semis: semisFor(i, scaleName),
+      flash: 0,
+      bounced: false,
+      lastNote: -1,
+      free: false,
+      hist: [],
+      wait: i * staggerMs / 1000
+    });
+  }
+  return balls;
+}
+let balls = makeBalls();
+let particles = [];
+
+function ballE(b) {
+  return bounce + (b.t - 0.5) * tilt;
+}
+
+/* ============================================================
+   AUDIO
+   ============================================================ */
+let actx = null, master = null, noiseBuf = null;
+let activeVoices = 0;
+
+function initAudio() {
+  if (actx) return;
+  actx = new (window.AudioContext || window.webkitAudioContext)();
+  const comp = actx.createDynamicsCompressor();
+  comp.threshold.value = -18;
+  comp.ratio.value = 6;
+  master = actx.createGain();
+  master.gain.value = 0.5;
+  master.connect(comp).connect(actx.destination);
+
+  const len = Math.floor(actx.sampleRate * 0.7);
+  noiseBuf = actx.createBuffer(1, len, actx.sampleRate);
+  const d = noiseBuf.getChannelData(0);
+  let held = 0;
+  for (let i = 0; i < len; i++) {
+    if (i % 8 === 0) held = Math.floor(hash(i) * 8) / 3.5 - 1;
+    d[i] = held;
+  }
+}
+
+const WAVE_GAIN = { sine: 0.28, triangle: 0.22, sawtooth: 0.12, square: 0.10 };
+
+function pluck(ball, impactSpeed) {
+  if (!actx || actx.state !== "running") return;
+  if (activeVoices >= MAX_VOICES) return;
+  activeVoices++;
+  const now = actx.currentTime;
+  const crowd = Math.min(1, 8 / Math.sqrt(activeVoices + 1));
+  const vol = Math.min(1, impactSpeed / REF_HIT_SPEED) * crowd;
+
+  const osc = actx.createOscillator();
+  osc.type = waveform;
+  osc.frequency.value = noteFreq(ball.semis);
+
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0, now);
+  g.gain.linearRampToValueAtTime(WAVE_GAIN[waveform] * vol, now + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + decayLen);
+
+  osc.connect(g).connect(master);
+  osc.onended = () => { activeVoices--; };
+  osc.start(now);
+  osc.stop(now + decayLen + 0.05);
+}
+
+function explodeSound(ball) {
+  if (!actx || actx.state !== "running") return;
+  const now = actx.currentTime;
+  const f = noteFreq(ball.semis);
+
+  const osc = actx.createOscillator();
+  osc.type = "square";
+  osc.frequency.setValueAtTime(f, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(30, f / 4), now + 0.5);
+  const og = actx.createGain();
+  og.gain.setValueAtTime(0.001, now);
+  og.gain.exponentialRampToValueAtTime(0.14, now + 0.02);
+  og.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+  osc.connect(og).connect(master);
+  osc.start(now);
+  osc.stop(now + 0.65);
+
+  const src = actx.createBufferSource();
+  src.buffer = noiseBuf;
+  const lp = actx.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.Q.value = 1.2;
+  lp.frequency.setValueAtTime(Math.min(9000, f * 10), now);
+  lp.frequency.exponentialRampToValueAtTime(160, now + 0.55);
+  const ng = actx.createGain();
+  ng.gain.setValueAtTime(0.001, now);
+  ng.gain.exponentialRampToValueAtTime(0.30, now + 0.015);
+  ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+  src.connect(lp).connect(ng).connect(master);
+  src.start(now);
+  src.stop(now + 0.65);
+}
+
+function winJingle() {
+  if (!actx || actx.state !== "running") return;
+  const s = SCALES[scaleName];
+  for (let k = 0; k < 6; k++) {
+    const now = actx.currentTime + k * 0.09;
+    const semis = (Math.floor(k / s.length) * 12 + s[k % s.length] + 24) % SEMIS_FOLD;
+    const osc = actx.createOscillator();
+    osc.type = "square";
+    osc.frequency.value = noteFreq(semis);
+    const g = actx.createGain();
+    g.gain.setValueAtTime(0, now);
+    g.gain.linearRampToValueAtTime(0.12, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.5);
+    osc.connect(g).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.55);
+  }
+}
+
+function escapeSound(ball) {
+  if (!actx || actx.state !== "running") return;
+  const now = actx.currentTime;
+  const f = noteFreq(ball.semis);
+  const osc = actx.createOscillator();
+  osc.type = waveform;
+  osc.frequency.setValueAtTime(f, now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(25, f / 8), now + 0.35);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0.001, now);
+  g.gain.exponentialRampToValueAtTime(0.20, now + 0.015);
+  g.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+  osc.connect(g).connect(master);
+  osc.start(now);
+  osc.stop(now + 0.5);
+}
+
+/* NEW: Crunchy digital start chime */
+function startChime() {
+  if (!actx || actx.state !== "running") return;
+  const now = actx.currentTime;
+  const notes = [0, 3, 7, 10, 12, 15, 19, 22]; // crunchy minor-ish digital phrase
+  const types = ["square", "sawtooth"];
+
+  notes.forEach((semiOffset, i) => {
+    const t0 = now + i * 0.045;
+    const freq = noteFreq((semiOffset + 36) % SEMIS_FOLD);
+
+    types.forEach((type, j) => {
+      const o = actx.createOscillator();
+      o.type = type;
+      o.frequency.value = freq * (j === 0 ? 1 : 1.01);
+
+      const g = actx.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(j === 0 ? 0.18 : 0.09, t0 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.28 + (i % 3) * 0.03);
+
+      o.connect(g).connect(master);
+      o.start(t0);
+      o.stop(t0 + 0.35);
+    });
+  });
+}
+
+/* ============================================================
+   PARTICLES
+   ============================================================ */
+function spawnBurst(ball, x, y) {
+  const COUNT = 32;
+  for (let j = 0; j < COUNT; j++) {
+    const seed = ball.idx * 100 + j;
+    const ang = (j / COUNT) * Math.PI * 2 + hash(seed) * 0.6;
+    const spd = 240 + hash(seed + 1) * 580;
+    const life = 0.55 + hash(seed + 2) * 0.65;
+    particles.push({
+      x, y,
+      vx: Math.cos(ang) * spd,
+      vy: Math.sin(ang) * spd,
+      life, maxLife: life,
+      idx: ball.idx,
+      size: 4.5 + hash(seed + 3) * 6.5
+    });
+  }
+}
+
+function stepParticles(dt) {
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vx *= 0.985;
+    p.vy = p.vy * 0.985 + gravity * 0.3 * dt;
+    p.life -= dt;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+}
+
+/* ============================================================
+   PHYSICS
+   ============================================================ */
+let running = false;
+let simTime = 0;
+let accumulator = 0;
+let lastFrame = 0;
+
+function tryPluck(b, vn) {
+  if (vn > MIN_HIT_SPEED && simTime - b.lastNote > RETRIGGER_S) {
+    pluck(b, vn);
+    b.lastNote = simTime;
+    b.flash = 0.25;
+  }
+}
+
+function cullBall(idx) {
+  balls.splice(idx, 1);
+  if (balls.length === 0 && !won) {
+    won = true;
+    winAt = simTime;
+    winJingle();
+  }
+}
+
+function removeBall(idx, b) {
+  swallowedByIdx[b.idx] = true;
+  swallowed++;
+  cullBall(idx);
+}
+
+function step(dt) {
+  const gapMode = exitMode === "gap";
+  const hR = effHoleR();
+  const infR = hR * HOLE_REACH;
+  const gapHalf = hR / RING_R;
+
+  if (!allBounced && balls.length > 0) {
+    allBounced = balls.every(b => b.bounced);
+  }
+  const pullOn = allBounced && holePull > 0;
+
+  const spinOn = spinMode === "start" || swallowed > 0;
+
+  // Apply rotation with hard cap to prevent total chaos
+  const rotSpeedShape = (spinOn ? spinBase : 0) + swallowed * spinAccel;
+  const rotSpeedExit  = (spinOn ? orbitBase : 0) + swallowed * orbitAccel;
+
+  const MAX_ROT = 5.5; // rad/s safety cap
+  shapeRot += Math.max(-MAX_ROT, Math.min(MAX_ROT, rotSpeedShape)) * dt;
+  exitRot  += Math.max(-MAX_ROT, Math.min(MAX_ROT, rotSpeedExit)) * dt;
+
+  const hX = holeX(), hY = holeY();
+  const thExit = exitAngle();
+
+  const nS = sides();
+  const eNx = [], eNy = [];
+  let A = 0;
+  if (nS > 0) {
+    A = apothem();
+    const p0 = phi();
+    for (let k = 0; k < nS; k++) {
+      const a = p0 + (k + 0.5) * (Math.PI * 2 / nS);
+      eNx.push(Math.cos(a)); eNy.push(Math.sin(a));
+    }
+  }
+
+  for (let idx = balls.length - 1; idx >= 0; idx--) {
+    const b = balls[idx];
+
+    if (b.wait > 0) {
+      b.wait -= dt;
+      continue;
+    }
+
+    if (b.free) {
+      b.x += b.vx * dt;
+      b.y += b.vy * dt;
+      const M = 120;
+      if (b.x < -M || b.x > WORLD_W + M || b.y < -M || b.y > WORLD_H + M) {
+        cullBall(idx);
+      }
+      continue;
+    }
+
+    b.vy += gravity * dt;
+
+    if (!gapMode && hR > 0) {
+      const hx = hX - b.x, hy = hY - b.y;
+      const hd = Math.hypot(hx, hy);
+      if (pullOn && hd < infR && hd > 0.001) {
+        const pull = holePull * (1 - hd / infR);
+        const ux = hx / hd, uy = hy / hd;
+        b.vx += (ux - uy * HOLE_SWIRL) * pull * dt;
+        b.vy += (uy + ux * HOLE_SWIRL) * pull * dt;
+      }
+      if (hd < hR) {
+        explodeSound(b);
+        spawnBurst(b, b.x, b.y);
+        removeBall(idx, b);
+        continue;
+      }
+    }
+
+    if (b.flash > 0) b.flash -= dt;
+
+    const rIn = RING_R - ballR;
+    const Ain = A - ballR;
+    let remaining = dt;
+    let guard = 0;
+
+    while (remaining > 1e-9 && guard++ < 4) {
+      const px = b.x - CX, py = b.y - CY;
+
+      let nx, ny, tHit = Infinity;
+
+      if (nS === 0) {
+        const pd = Math.hypot(px, py);
+        if (pd > rIn) {
+          b.x = CX + (px / pd) * rIn;
+          b.y = CY + (py / pd) * rIn;
+        }
+        const a  = b.vx * b.vx + b.vy * b.vy;
+        if (a < 1e-12) break;
+        const bq = 2 * ((b.x - CX) * b.vx + (b.y - CY) * b.vy);
+        const cq = (b.x - CX) ** 2 + (b.y - CY) ** 2 - rIn * rIn;
+        const disc = bq * bq - 4 * a * cq;
+        tHit = disc >= 0 ? (-bq + Math.sqrt(disc)) / (2 * a) : Infinity;
+      } else {
+        for (let pass = 0; pass < 4; pass++) {
+          let any = false;
+          for (let k = 0; k < nS; k++) {
+            const s = eNx[k] * (b.x - CX) + eNy[k] * (b.y - CY);
+            if (s > Ain + 1e-9) {
+              b.x -= eNx[k] * (s - Ain);
+              b.y -= eNy[k] * (s - Ain);
+              any = true;
+              const vnp = b.vx * eNx[k] + b.vy * eNy[k];
+              if (vnp > 0) {
+                b.bounced = true;
+                const ep = ballE(b);
+                b.vx -= (1 + ep) * vnp * eNx[k];
+                b.vy -= (1 + ep) * vnp * eNy[k];
+                tryPluck(b, vnp);
+              }
+            }
+          }
+          if (!any) break;
+        }
+
+        let hitK = -1;
+        for (let k = 0; k < nS; k++) {
+          const dv = eNx[k] * b.vx + eNy[k] * b.vy;
+          if (dv > 1e-9) {
+            const t = (Ain - (eNx[k] * (b.x - CX) + eNy[k] * (b.y - CY))) / dv;
+            if (t >= 0 && t < tHit) { tHit = t; hitK = k; }
+          }
+        }
+        if (hitK >= 0) { nx = eNx[hitK]; ny = eNy[hitK]; }
+      }
+
+      if (!(tHit >= 0) || tHit >= remaining) {
+        b.x += b.vx * remaining;
+        b.y += b.vy * remaining;
+        break;
+      }
+
+      b.x += b.vx * tHit;
+      b.y += b.vy * tHit;
+      remaining -= tHit;
+
+      if (nS === 0) {
+        const d2 = Math.hypot(b.x - CX, b.y - CY);
+        nx = (b.x - CX) / d2; ny = (b.y - CY) / d2;
+      }
+
+      if (gapMode && hR > 0) {
+        const ia = Math.atan2(b.y - CY, b.x - CX);
+        const da = Math.atan2(Math.sin(ia - thExit), Math.cos(ia - thExit));
+        if (Math.abs(da) < gapHalf) {
+          b.free = true;
+          escapeSound(b);
+          swallowedByIdx[b.idx] = true;
+          swallowed++;
+
+          // === WIN FIX: Trigger WIN immediately when last ball exits the gap ===
+          if (balls.length === 1 && !won) {
+            won = true;
+            winAt = simTime;
+            winJingle();
+          }
+
+          b.x += b.vx * remaining;
+          b.y += b.vy * remaining;
+          break;
+        }
+      }
+
+      const vn = b.vx * nx + b.vy * ny;
+      if (vn > 0) {
+        b.bounced = true;
+        const e = ballE(b);
+        b.vx -= (1 + e) * vn * nx;
+        b.vy -= (1 + e) * vn * ny;
+
+        const sp = Math.hypot(b.vx, b.vy);
+        if (sp > MAX_SPEED) {
+          const k = MAX_SPEED / sp;
+          b.vx *= k; b.vy *= k;
+        }
+
+        tryPluck(b, vn);
+      }
+      b.x -= nx * 1e-4;
+      b.y -= ny * 1e-4;
+    }
+  }
+
+  stepParticles(dt);
+  simTime += dt;
+}
+
+/* ============================================================
+   RENDER
+   ============================================================ */
+const canvas = document.getElementById("c");
+const hfxCanvas = document.getElementById("hfx");
+const fxCanvas = document.getElementById("fx");
+const ctx2d = canvas.getContext("2d", { desynchronized: true });
+const hfx   = hfxCanvas.getContext("2d", { desynchronized: true });
+const fx    = fxCanvas.getContext("2d", { desynchronized: true });
+let scale = 1;
+
+function resize() {
+  const stage = document.getElementById("stage");
+  const availW = stage.clientWidth - 8;
+  const availH = stage.clientHeight - 8;
+  let h = availH, w = h * (WORLD_W / WORLD_H);
+  if (w > availW) { w = availW; h = w * (WORLD_H / WORLD_W); }
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+
+  const wrap = document.getElementById("wrap");
+  wrap.style.width = w + "px";
+  wrap.style.height = h + "px";
+
+  for (const cv of [canvas, hfxCanvas, fxCanvas]) {
+    cv.width  = w * dpr;
+    cv.height = h * dpr;
+    cv.style.width  = w + "px";
+    cv.style.height = h + "px";
+    const c = cv.getContext("2d");
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, cv.width, cv.height);
+  }
+  scale = (w * dpr) / WORLD_W;
+}
+window.addEventListener("resize", resize);
+
+function fadeFor(v) {
+  if (v <= 0) return 1;
+  return Math.min(1, Math.pow(10, 0.05 - 3.55 * (v / 1000)));
+}
+
+function drawMeter() {
+  const COLS = 32;
+  const rows = Math.ceil(N / COLS);
+  const x0 = 70, x1 = WORLD_W - 70;
+  const stepX = (x1 - x0) / (COLS - 1);
+  const rowGap = 38;
+  const litR = Math.min(8, stepX * 0.42) * 2.2;
+  const dimR = Math.min(5, stepX * 0.3);
+
+  const rowY = (r) => METER_Y + (r - (rows - 1) / 2) * rowGap;
+
+  ctx2d.globalCompositeOperation = "source-over";
+  ctx2d.strokeStyle = "rgba(140, 135, 165, 0.35)";
+  ctx2d.lineWidth = 1.5;
+  ctx2d.beginPath();
+  for (let i = 0; i < N; i++) {
+    if (!swallowedByIdx[i]) {
+      const x = x0 + (i % COLS) * stepX;
+      const y = rowY(Math.floor(i / COLS));
+      ctx2d.moveTo(x + dimR, y);
+      ctx2d.arc(x, y, dimR, 0, Math.PI * 2);
+    }
+  }
+  ctx2d.stroke();
+
+  ctx2d.globalCompositeOperation = "lighter";
+  for (let i = 0; i < N; i++) {
+    if (swallowedByIdx[i]) {
+      blit(ctx2d, i, x0 + (i % COLS) * stepX, rowY(Math.floor(i / COLS)), litR, 1);
+    }
+  }
+  ctx2d.globalAlpha = 1;
+  ctx2d.globalCompositeOperation = "source-over";
+  for (let i = 0; i < N; i++) {
+    if (swallowedByIdx[i]) {
+      ctx2d.beginPath();
+      ctx2d.arc(x0 + (i % COLS) * stepX, rowY(Math.floor(i / COLS)), litR * 0.32, 0, Math.PI * 2);
+      ctx2d.fillStyle = coreColors[i];
+      ctx2d.fill();
+    }
+  }
+}
+
+function drawWin() {
+  fx.setTransform(scale, 0, 0, scale, 0, 0);
+  fx.globalCompositeOperation = "destination-out";
+  fx.fillStyle = `rgba(0, 0, 0, ${WIN_FADE})`;
+  fx.fillRect(0, 0, WORLD_W, WORLD_H);
+
+  const f = 0.55
+    + 0.30 * Math.abs(Math.sin(simTime * 13.7))
+    + 0.15 * Math.sin(simTime * 47.3) * Math.sin(simTime * 7.1);
+  const hue = (simTime * 90) % 360;
+
+  fx.globalCompositeOperation = "lighter";
+  fx.textAlign = "center";
+  fx.textBaseline = "middle";
+  fx.font = "bold 210px ui-monospace, Menlo, monospace";
+
+  fx.shadowColor = `hsl(${hue} 100% 65%)`;
+  fx.shadowBlur = 60;
+  fx.fillStyle = `hsla(${hue} 100% 72% / ${Math.min(1, f)})`;
+  fx.fillText("WIN", CX, CY);
+
+  fx.shadowBlur = 25;
+  fx.fillStyle = `hsla(0 0% 100% / ${Math.min(1, f * 0.8)})`;
+  fx.fillText("WIN", CX, CY);
+
+  fx.shadowBlur = 0;
+  fx.globalCompositeOperation = "source-over";
+}
+
+const HIST_MAX = 800;
+const TRAIL_PTS = 56;
+const TRAIL_RUNS = 8;
+
+function recordHistory() {
+  for (const b of balls) {
+    if (b.wait > 0) continue;
+    b.hist.push(b.x, b.y);
+    if (b.hist.length > HIST_MAX * 2) b.hist.splice(0, 2);
+  }
+}
+
+function drawTrails() {
+  const histLen = Math.round(HIST_MAX * (trailAmt / 1000));
+  if (histLen < 2) return;
+  ctx2d.lineCap = "round";
+  ctx2d.lineJoin = "round";
+  for (const b of balls) {
+    const total = b.hist.length / 2;
+    const n = Math.min(total, histLen);
+    if (n < 3) continue;
+
+    const stride = Math.max(1, Math.ceil(n / TRAIL_PTS));
+    const pts = [];
+    for (let age = 0; age < n; age += stride) {
+      const k = (total - 1 - age) * 2;
+      pts.push(b.hist[k], b.hist[k + 1]);
+    }
+    const P = pts.length / 2;
+    if (P < 2) continue;
+
+    const per = Math.max(1, Math.ceil((P - 1) / TRAIL_RUNS));
+    ctx2d.strokeStyle = coreColors[b.idx];
+    for (let start = P - 1; start > 0; start -= per) {
+      const end = Math.max(0, start - per);
+      const aMid = 1 - ((start + end) / 2) / P;
+      ctx2d.lineWidth = ballR * 2 * (0.35 + 0.65 * Math.pow(aMid, 0.7));
+      ctx2d.globalAlpha = 0.30 + 0.45 * aMid;
+      ctx2d.beginPath();
+      ctx2d.moveTo(pts[start * 2], pts[start * 2 + 1]);
+      for (let j = start - 1; j >= end; j--) {
+        ctx2d.lineTo(pts[j * 2], pts[j * 2 + 1]);
+      }
+      ctx2d.stroke();
+    }
+  }
+  ctx2d.globalAlpha = 1;
+}
+
+function draw() {
+  ctx2d.setTransform(scale, 0, 0, scale, 0, 0);
+  ctx2d.clearRect(0, 0, WORLD_W, WORLD_H);
+
+  ctx2d.globalCompositeOperation = "source-over";
+  ctx2d.strokeStyle = "rgba(175, 170, 205, 0.9)";
+  ctx2d.lineWidth = RING_W;
+  ctx2d.lineJoin = "round";
+  ctx2d.beginPath();
+
+  const gR = effHoleR();
+  const useGap = exitMode === "gap" && gR > 0;
+  const nS = sides();
+
+  if (nS === 0) {
+    if (useGap) {
+      const gh = gR / RING_R, th = exitAngle();
+      ctx2d.arc(CX, CY, RING_R, th + gh, th - gh + Math.PI * 2);
+    } else {
+      ctx2d.arc(CX, CY, RING_R, 0, Math.PI * 2);
+    }
+  } else {
+    const p0 = phi();
+    if (!useGap) {
+      for (let k = 0; k <= nS; k++) {
+        const a = p0 + k * (Math.PI * 2 / nS);
+        const x = CX + RING_R * Math.cos(a), y = CY + RING_R * Math.sin(a);
+        k === 0 ? ctx2d.moveTo(x, y) : ctx2d.lineTo(x, y);
+      }
+    } else {
+      const gh = gR / RING_R, th = exitAngle();
+      const aStart = th + gh, span = Math.PI * 2 - 2 * gh;
+      const [sx, sy] = perimeterPoint(aStart);
+      ctx2d.moveTo(sx, sy);
+      const rel = [];
+      for (let k = 0; k < nS; k++) {
+        const a = p0 + k * (Math.PI * 2 / nS);
+        let r = (a - aStart) % (Math.PI * 2);
+        if (r < 0) r += Math.PI * 2;
+        if (r > 1e-6 && r < span - 1e-6) rel.push(r);
+      }
+      rel.sort((x, y) => x - y);
+      for (const r of rel) {
+        const a = aStart + r;
+        ctx2d.lineTo(CX + RING_R * Math.cos(a), CY + RING_R * Math.sin(a));
+      }
+      const [ex, ey] = perimeterPoint(aStart + span);
+      ctx2d.lineTo(ex, ey);
+    }
+  }
+  ctx2d.stroke();
+
+  drawMeter();
+  drawTrails();
+
+  if (glowAmt > 0) {
+    ctx2d.globalCompositeOperation = "lighter";
+    const gk = glowAmt / 100;
+    for (const b of balls) {
+      const glowR = ballR * (1.4 + 3.2 * gk) + (b.flash > 0 ? b.flash * 30 : 0);
+      blit(ctx2d, b.idx, b.x, b.y, glowR, Math.min(1, 0.35 + 0.75 * gk));
+      if (b.flash > 0) blit(ctx2d, b.idx, b.x, b.y, glowR * 1.5, b.flash * 2);
+    }
+    ctx2d.globalAlpha = 1;
+  }
+  ctx2d.globalCompositeOperation = "source-over";
+  for (const b of balls) {
+    ctx2d.beginPath();
+    ctx2d.arc(b.x, b.y, ballR, 0, Math.PI * 2);
+    ctx2d.fillStyle = b.flash > 0.1 ? flashColors[b.idx] : coreColors[b.idx];
+    ctx2d.fill();
+  }
+  ctx2d.globalCompositeOperation = "lighter";
+
+  for (const p of particles) {
+    const a = p.life / p.maxLife;
+    blit(ctx2d, p.idx, p.x, p.y, p.size * (0.5 + a), a);
+  }
+  ctx2d.globalAlpha = 1;
+  ctx2d.globalCompositeOperation = "source-over";
+
+  drawHole();
+
+  if (won) {
+    drawWin();
+  }
+
+  document.getElementById("clock").textContent = "t = " + simTime.toFixed(1) + "s";
+
+  const on = spinMode === "start" || swallowed > 0;
+  const wExit  = (on ? orbitBase : 0) + swallowed * orbitAccel;
+  const wShape = (on ? spinBase : 0) + swallowed * spinAccel;
+  document.getElementById("count").textContent =
+    "n = " + balls.length + " · ω " + wExit.toFixed(2) + "/" + wShape.toFixed(2) +
+    " · r = " + Math.round(effHoleR());
+}
+
+function drawHole() {
+  hfx.setTransform(scale, 0, 0, scale, 0, 0);
+  hfx.globalCompositeOperation = "destination-out";
+  hfx.fillStyle = `rgba(0, 0, 0, ${fadeFor(HOLE_TRAIL)})`;
+  hfx.fillRect(0, 0, WORLD_W, WORLD_H);
+  hfx.globalCompositeOperation = "source-over";
+
+  const hR = effHoleR();
+  if (hR <= 0) return;
+
+  if (exitMode === "gap") {
+    const gh = hR / RING_R;
+    ctx2d.globalCompositeOperation = "lighter";
+    ctx2d.shadowColor = "hsl(268 90% 65%)";
+    ctx2d.shadowBlur = 16;
+    ctx2d.fillStyle = "hsla(280 95% 78% / 0.95)";
+    for (const s of [-1, 1]) {
+      const [mx, my] = perimeterPoint(exitAngle() + s * gh);
+      ctx2d.beginPath();
+      ctx2d.arc(mx, my, 5, 0, Math.PI * 2);
+      ctx2d.fill();
+    }
+    ctx2d.shadowBlur = 0;
+    ctx2d.globalCompositeOperation = "source-over";
+    return;
+  }
+
+  const hX = holeX(), hY = holeY();
+
+  hfx.globalCompositeOperation = "lighter";
+  hfx.shadowColor = "hsl(268 90% 65%)";
+  hfx.shadowBlur = 24;
+  hfx.beginPath();
+  hfx.arc(hX, hY, hR, 0, Math.PI * 2);
+  hfx.strokeStyle = "hsla(268 90% 70% / 0.8)";
+  hfx.lineWidth = 2.5;
+  hfx.stroke();
+  hfx.shadowBlur = 0;
+
+  const a0 = simTime * (2.2 + swallowed * 0.5);
+  hfx.strokeStyle = "hsla(280 95% 78% / 0.9)";
+  hfx.lineWidth = 1.5;
+  for (let k = 0; k < 3; k++) {
+    const a = a0 + k * (Math.PI * 2 / 3);
+    hfx.beginPath();
+    hfx.arc(hX, hY, hR + 5, a, a + 1.1);
+    hfx.stroke();
+  }
+
+  hfx.globalCompositeOperation = "source-over";
+  hfx.beginPath();
+  hfx.arc(hX, hY, hR - 2, 0, Math.PI * 2);
+  hfx.fillStyle = "#000";
+  hfx.fill();
+}
+
+/* ============================================================
+   RECORDING
+   ============================================================ */
+const REC_W = 1080, REC_H = 1920;
+const recCanvas = document.createElement("canvas");
+recCanvas.width = REC_W;
+recCanvas.height = REC_H;
+const recCtx = recCanvas.getContext("2d");
+
+let recArmed = false;
+let recorder = null;
+let recChunks = [];
+let audioTap = null;
+let kaOsc = null;
+let winAt = -1;
+
+function pickRecMime() {
+  const candidates = [
+    'video/mp4;codecs="avc1.42E01E,mp4a.40.2"',
+    "video/mp4",
+    'video/webm;codecs="vp9,opus"',
+    "video/webm"
+  ];
+  for (const m of candidates) {
+    if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+  }
+  return null;
+}
+
+function startRecording() {
+  const mime = pickRecMime();
+  if (!mime) {
+    console.warn("MediaRecorder unsupported — recording disabled");
+    return;
+  }
+  const stream = recCanvas.captureStream(60);
+
+  if (actx && master) {
+    if (!audioTap) {
+      audioTap = actx.createMediaStreamDestination();
+      master.connect(audioTap);
+    }
+    const at = audioTap.stream.getAudioTracks()[0];
+    if (at) stream.addTrack(at);
+
+    kaOsc = actx.createOscillator();
+    kaOsc.frequency.value = 30;
+    const kaGain = actx.createGain();
+    kaGain.gain.value = 0.00002;
+    kaOsc.connect(kaGain).connect(audioTap);
+    kaOsc.start();
+  }
+
+  recChunks = [];
+  recorder = new MediaRecorder(stream, {
+    mimeType: mime,
+    videoBitsPerSecond: 14_000_000
+  });
+  recorder.ondataavailable = (e) => { if (e.data.size) recChunks.push(e.data); };
+  recorder.onstop = () => {
+    const ext = mime.startsWith("video/mp4") ? "mp4" : "webm";
+    const blob = new Blob(recChunks, { type: mime.split(";")[0] });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "tone-circle." + ext;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    recChunks = [];
+  };
+  recorder.start();
+  captureFrame();
+  recBtn.textContent = "rec: ●";
+}
+
+function stopRecording() {
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+  recorder = null;
+  if (kaOsc) { try { kaOsc.stop(); } catch (e) {} kaOsc = null; }
+  recBtn.textContent = recArmed ? "rec: armed" : "rec: off";
+}
+
+function captureFrame() {
+  recCtx.fillStyle = "#0b0b10";
+  recCtx.fillRect(0, 0, REC_W, REC_H);
+  recCtx.drawImage(canvas, 0, 0, REC_W, REC_H);
+  recCtx.drawImage(hfxCanvas, 0, 0, REC_W, REC_H);
+  recCtx.drawImage(fxCanvas, 0, 0, REC_W, REC_H);
+}
+
+/* ============================================================
+   MAIN LOOP
+   ============================================================ */
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (!lastFrame) { lastFrame = ts; return; }
+  let elapsed = (ts - lastFrame) / 1000;
+  lastFrame = ts;
+  if (elapsed > 0.1) elapsed = 0.1;
+
+  if (running) {
+    accumulator += elapsed;
+    while (accumulator >= DT) {
+      step(DT);
+      accumulator -= DT;
+    }
+    recordHistory();
+  }
+  draw();
+
+  if (recorder) {
+    captureFrame();
+    if (won && winAt >= 0 && simTime - winAt >= 5) stopRecording();
+  }
+}
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+function bindSlider(id, fmt, apply) {
+  const el = document.getElementById(id);
+  const val = document.getElementById(id + "Val");
+  el.addEventListener("input", () => {
+    const v = Number(el.value);
+    apply(v);
+    val.textContent = fmt(v);
+  });
+}
+
+const playBtn = document.getElementById("playBtn");
+const recBtn  = document.getElementById("recBtn");
+
+function reset() {
+  if (recorder) stopRecording();
+  balls = makeBalls();
+  particles = [];
+  simTime = 0;
+  accumulator = 0;
+  swallowed = 0;
+  swallowedByIdx = new Array(N).fill(false);
+  won = false;
+  winAt = -1;
+  allBounced = false;
+  shapeRot = 0;
+  exitRot = 0;
+  for (const [cv, c] of [[canvas, ctx2d], [hfxCanvas, hfx], [fxCanvas, fx]]) {
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, cv.width, cv.height);
+  }
+}
+
+playBtn.addEventListener("click", async () => {
+  initAudio();
+  if (actx.state === "suspended") await actx.resume();
+  running = !running;
+  playBtn.textContent = running ? "pause" : "start";
+  if (running) {
+    if (recArmed && !recorder) startRecording();
+    startChime();
+  } else if (recorder) {
+    stopRecording();
+  }
+});
+
+recBtn.addEventListener("click", () => {
+  if (recorder) {
+    stopRecording();
+    return;
+  }
+  recArmed = !recArmed;
+  recBtn.textContent = recArmed ? "rec: armed" : "rec: off";
+});
+
+document.getElementById("resetBtn").addEventListener("click", reset);
+
+/* Keyboard shortcuts */
+document.addEventListener("keydown", (e) => {
+  if (e.key === " " || e.key === "Spacebar") {
+    e.preventDefault();
+    playBtn.click();
+  }
+  if (e.key.toLowerCase() === "r") {
+    e.preventDefault();
+    if (e.shiftKey) {
+      document.getElementById("wildRandomBtn").click();
+    } else {
+      document.getElementById("randomBtn").click();
+    }
+  }
+});
+
+bindSlider("gravity", v => v,            v => { gravity = v; });
+bindSlider("bounce",  v => v.toFixed(3), v => { bounce = v; });
+bindSlider("tilt",    v => (v >= 0 ? "+" : "") + v.toFixed(3), v => { tilt = v; });
+bindSlider("size",    v => v,            v => { ballR = v; });
+bindSlider("trail",   v => v,            v => { trailAmt = v; });
+bindSlider("glow",    v => v,            v => { glowAmt = v; });
+bindSlider("drop",    v => v + "%",      v => { dropFrac = v / 100; reset(); });
+bindSlider("xpos",    v => v + "%",      v => { xposFrac = v / 100; reset(); });
+bindSlider("spread",  v => v + "%",      v => { spreadFrac = v / 100; reset(); });
+bindSlider("stagger", v => v + "ms",     v => { staggerMs = v; reset(); });
+bindSlider("angle",   v => v + "°",      v => { rowAngle = v; reset(); });
+bindSlider("hole",    v => v,            v => { holeR = v; });
+bindSlider("pull",    v => v,            v => { holePull = v; });
+bindSlider("facing",  v => v + "°",      v => { shapeFacing = v; reset(); });
+bindSlider("spin",    v => v.toFixed(2),  v => { spinBase = v; });
+bindSlider("accel",   v => (v >= 0 ? "+" : "") + v.toFixed(3), v => { spinAccel = v; });
+bindSlider("orbit",   v => v.toFixed(2),  v => { orbitBase = v; });
+bindSlider("orbitp",  v => (v >= 0 ? "+" : "") + v.toFixed(3), v => { orbitAccel = v; });
+bindSlider("grow",    v => v.toFixed(2), v => { growGain = v; });
+bindSlider("decay",   v => v.toFixed(2), v => { decayLen = v; });
+
+document.getElementById("nballs").addEventListener("change", (e) => {
+  N = Number(e.target.value);
+  buildSprites();
+  reset();
+});
+
+document.getElementById("exitmode").addEventListener("change", (e) => {
+  exitMode = e.target.value;
+});
+
+document.getElementById("shape").addEventListener("change", (e) => {
+  shapeName = e.target.value;
+  reset();
+});
+
+document.getElementById("spinmode").addEventListener("change", (e) => {
+  spinMode = e.target.value;
+});
+
+document.getElementById("palette").addEventListener("change", (e) => {
+  paletteName = e.target.value;
+  buildSprites();
+});
+
+document.getElementById("wave").addEventListener("change", (e) => {
+  waveform = e.target.value;
+});
+
+document.getElementById("scale").addEventListener("change", (e) => {
+  scaleName = e.target.value;
+  for (const b of balls) {
+    b.semis = semisFor(b.idx, scaleName);
+  }
+});
+
+/* ============================================================
+   RANDOM + DEFAULTS (PATCHED)
+   ============================================================ */
+const controlDefaults = {};
+document.querySelectorAll("footer input[type=range], footer select").forEach(el => {
+  controlDefaults[el.id] = el.value;
+});
+
+function setControl(id, v) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.value = v;
+  el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input"));
+}
+
+const SAFE_RANDOM_RANGES = {
+  gravity:   [450, 1600],
+  bounce:    [0.96, 1.06],
+  tilt:      [-0.06, 0.07],
+  size:      [4.5, 11],
+  drop:      [25, 78],
+  xpos:      [-70, 70],
+  spread:    [25, 95],
+  stagger:   [0, 85],
+  angle:     [0, 360],
+  hole:      [18, 65],
+  pull:      [1200, 4200],
+  facing:    [0, 360],
+  spin:      [-0.65, 0.65],
+  accel:     [-0.045, 0.065],
+  orbit:     [-0.7, 0.7],
+  orbitp:    [-0.05, 0.075],
+  grow:      [0, 1.8],
+  decay:     [0.25, 1.35],
+  glow:      [15, 85],
+  trail:     [80, 520]
+};
+
+document.getElementById("randomBtn").addEventListener("click", () => {
+  const preserveExitMode = exitMode;
+
+  document.querySelectorAll("footer input[type=range]").forEach(el => {
+    const range = SAFE_RANDOM_RANGES[el.id];
+    if (!range) return;
+    const [min, max] = range;
+    const step = Number(el.step) || 1;
+    const v = min + Math.random() * (max - min);
+    const snapped = Math.round((v - Number(el.min)) / step) * step + Number(el.min);
+    setControl(el.id, Math.min(Number(el.max), Math.max(Number(el.min), snapped)));
+  });
+
+  document.querySelectorAll("footer select").forEach(el => {
+    if (el.id === "exitmode") return;
+    const opts = el.querySelectorAll("option");
+    setControl(el.id, opts[Math.floor(Math.random() * opts.length)].value);
+  });
+
+  exitMode = preserveExitMode;
+  document.getElementById("exitmode").value = exitMode;
+
+  reset();
+});
+
+document.getElementById("wildRandomBtn").addEventListener("click", () => {
+  const preserveExitMode = exitMode;
+
+  document.querySelectorAll("footer input[type=range]").forEach(el => {
+    const min = Number(el.min);
+    const max = Number(el.max);
+    const step = Number(el.step) || 1;
+    const v = min + Math.random() * (max - min);
+    const snapped = Math.round((v - min) / step) * step + min;
+    setControl(el.id, snapped);
+  });
+
+  document.querySelectorAll("footer select").forEach(el => {
+    if (el.id === "exitmode") return;
+    const opts = el.querySelectorAll("option");
+    setControl(el.id, opts[Math.floor(Math.random() * opts.length)].value);
+  });
+
+  exitMode = preserveExitMode;
+  document.getElementById("exitmode").value = exitMode;
+
+  reset();
+});
+
+document.getElementById("defaultsBtn").addEventListener("click", () => {
+  for (const [id, v] of Object.entries(controlDefaults)) setControl(id, v);
+  reset();
+});
+
+buildSprites();
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
