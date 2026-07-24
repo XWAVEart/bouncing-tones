@@ -4,7 +4,7 @@ A physics + music demo: balls bounce inside a rotating shape and play tones on i
 
 ## Live demo
 
-Open `index.html` locally, or visit the GitHub Pages URL after deploy.
+https://xwaveart.github.io/bouncing-tones/
 
 ## Controls
 
